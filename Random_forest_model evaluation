@@ -1,0 +1,119 @@
+{
+ "cells": [
+  {
+   "cell_type": "markdown",
+   "source": [
+    "# Section 1: Exploratory Data Analysis (EDA)\n",
+    "Gudanar da cikakken bincike akan bayanan (EDA) don fahimtar tsarin data, matsaloli, da rabon target."
+   ]
+  },
+  {
+   "cell_type": "code",
+   "source": [
+    "import pandas as pd\n",
+    "import numpy as np\n",
+    "import matplotlib.pyplot as plt\n",
+    "from sklearn.model_selection import train_test_split, GridSearchCV, PredefinedSplit\n",
+    "from sklearn.preprocessing import LabelEncoder\n",
+    "from sklearn.tree import DecisionTreeClassifier\n",
+    "from sklearn.ensemble import RandomForestClassifier\n",
+    "from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, confusion_matrix, classification_report, roc_curve, roc_auc_score\n",
+    "\n",
+    "df = pd.read_csv(\"Invistico_Airline.csv\")\n",
+    "print(\"FIRST FIVE ROWS:\\n\", df.head())\n",
+    "print(\"\\nDATASET SHAPE:\", df.shape)\n",
+    "print(\"\\nDATA TYPES:\\n\", df.dtypes)\n",
+    "print(\"\\nMISSING VALUES:\\n\", df.isnull().sum())\n",
+    "print(\"\\nDUPLICATE ROWS:\", df.duplicated().sum())\n",
+    "print(\"\\nSUMMARY STATISTICS:\\n\", df.describe())\n",
+    "print(\"\\nTARGET DISTRIBUTION:\\n\", df['satisfaction'].value_counts())\n",
+    "\n",
+    "df = df.drop_duplicates()\n",
+    "df = df.fillna(method=\"ffill\")\n",
+    "df = df.drop(columns=[col for col in df.columns if \"id\" in col.lower()])\n",
+    "encoder = LabelEncoder()\n",
+    "for col in df.columns: \n",
+    "    if df[col].dtype == \"object\": df[col] = encoder.fit_transform(df[col])"
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "source": [
+    "# Section 2: Model Training and Hyperparameter Tuning\n",
+    "Rarraba data zuwa train, validation, da test, sannan amfani da GridSearchCV don inganta Random Forest."
+   ]
+  },
+  {
+   "cell_type": "code",
+   "source": [
+    "X = df.drop(\"satisfaction\", axis=1)\n",
+    "y = df[\"satisfaction\"]\n",
+    "X_train_val, X_test, y_train_val, y_test = train_test_split(X, y, test_size=0.20, random_state=42, stratify=y)\n",
+    "X_train, X_val, y_train, y_val = train_test_split(X_train_val, y_train_val, test_size=0.25, random_state=42, stratify=y_train_val)\n",
+    "\n",
+    "X_grid, y_grid = pd.concat([X_train, X_val]), pd.concat([y_train, y_val])\n",
+    "ps = PredefinedSplit(test_fold=[-1]*len(X_train) + [0]*len(X_val))\n",
+    "\n",
+    "rf = RandomForestClassifier(random_state=42)\n",
+    "param_grid = {\"n_estimators\": [100, 200, 300], \"max_depth\": [5, 10, 15, None], \"min_samples_leaf\": [1, 2, 4], \"criterion\": [\"gini\", \"entropy\"], \"max_features\": [\"sqrt\", \"log2\"]}\n",
+    "grid = GridSearchCV(rf, param_grid, cv=ps, scoring=\"accuracy\", n_jobs=-1)\n",
+    "grid.fit(X_grid, y_grid)\n",
+    "best_rf = grid.best_estimator_\n",
+    "best_rf.fit(X_train, y_train)\n",
+    "dt = DecisionTreeClassifier(random_state=42).fit(X_train, y_train)"
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "source": [
+    "# Section 3: Performance Analysis and Visualizations\n",
+    "Buga classification report, confusion matrix, ROC curve, da feature importance."
+   ]
+  },
+  {
+   "cell_type": "code",
+   "source": [
+    "def eval_model(model, X_test, y_test, name):\n",
+    "    pred = model.predict(X_test)\n",
+    "    print(f\"\\n--- {name} PERFORMANCE ---\")\n",
+    "    print(classification_report(y_test, pred))\n",
+    "    cm = confusion_matrix(y_test, pred)\n",
+    "    plt.figure(figsize=(4,3)); plt.imshow(cm); plt.title(f\"{name} Confusion Matrix\"); plt.colorbar(); plt.show()\n",
+    "\n",
+    "eval_model(best_rf, X_test, y_test, \"RANDOM FOREST\")\n",
+    "eval_model(dt, X_test, y_test, \"DECISION TREE\")\n",
+    "\n",
+    "fpr, tpr, _ = roc_curve(y_test, best_rf.predict_proba(X_test)[:,1])\n",
+    "plt.plot(fpr, tpr); plt.title(\"ROC Curve\"); plt.show()\n",
+    "\n",
+    "feat_imp = pd.DataFrame({\"Feature\": X.columns, \"Importance\": best_rf.feature_importances_}).sort_values(\"Importance\", ascending=False)\n",
+    "plt.barh(feat_imp.head(15)[\"Feature\"][::-1], feat_imp.head(15)[\"Importance\"][::-1]); plt.title(\"Top 15 Features\"); plt.show()"
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "source": [
+    "# Section 4: Final Summary and Business Interpretation\n",
+    "Cikakken summary, overfitting analysis, limitations, da shawarwarin gudanarwa."
+   ]
+  },
+  {
+   "cell_type": "code",
+   "source": [
+    "print(\"OVERFITTING ANALYSIS:\")\n",
+    "print(f\"RF Train: {accuracy_score(y_train, best_rf.predict(X_train)):.4f}, Test: {accuracy_score(y_test, best_rf.predict(X_test)):.4f}\")\n",
+    "\n",
+    "print(\"\\nFINAL SUMMARY:\")\n",
+    "print(f\"Best Params: {grid.best_params_}\\nBest Score: {grid.best_score_:.4f}\")\n",
+    "print(\"\\nBUSINESS INTERPRETATION: High-impact services drive satisfaction; focus on top features.\")\n",
+    "print(\"LIMITATIONS: Model relies on past data; feature importance is correlation not causation.\")\n",
+    "print(\"FUTURE IMPROVEMENTS: Use XGBoost, deploy as web app, monitor performance.\")"
+   ]
+  }
+ ],
+ "metadata": {
+  "language_info": { "name": "python" }
+ },
+ "nbformat": 4,
+ "nbformat_minor": 4
+}
